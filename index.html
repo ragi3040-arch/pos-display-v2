@@ -11,6 +11,7 @@
       --accent: #10b981;
       --text: #f8fafc;
       --muted: #94a3b8;
+      --border: #334155;
     }
     * { box-sizing: border-box; font-family: Tahoma, Arial, sans-serif; }
     body {
@@ -28,7 +29,7 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      border-bottom: 1px solid #334155;
+      border-bottom: 1px solid var(--border);
     }
     .badge {
       background: rgba(16, 185, 129, 0.15);
@@ -39,18 +40,18 @@
       font-weight: bold;
     }
     main {
-      max-width: 720px;
+      max-width: 760px;
       width: 100%;
-      margin: 24px auto;
+      margin: 20px auto;
       padding: 0 16px;
       flex: 1;
     }
     .card {
       background: var(--card);
       border-radius: 16px;
-      padding: 20px;
+      padding: 18px;
       margin-bottom: 16px;
-      border: 1px solid #334155;
+      border: 1px solid var(--border);
     }
     .amount {
       font-size: 40px;
@@ -65,14 +66,14 @@
       margin-top: 12px;
     }
     input, button {
-      padding: 12px 14px;
+      padding: 11px 14px;
       border-radius: 10px;
       border: 1px solid #475569;
-      font-size: 15px;
+      font-size: 14px;
     }
     input {
       flex: 1;
-      min-width: 180px;
+      min-width: 170px;
       background: #0f172a;
       color: var(--text);
     }
@@ -87,21 +88,44 @@
       background: #334155;
       color: var(--text);
     }
-    ul { list-style: none; padding: 0; margin: 0; }
+    .wallets-bar {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 10px;
+    }
+    .wallet-chip {
+      background: #0f172a;
+      color: var(--text);
+      border: 1px solid #475569;
+      border-radius: 999px;
+      padding: 7px 12px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .wallet-chip.active {
+      background: var(--accent);
+      color: #052e16;
+      border-color: var(--accent);
+      font-weight: bold;
+    }
+    ul { list-style: none; padding: 0; margin: 10px 0 0; }
     li {
       display: flex;
       justify-content: space-between;
+      gap: 10px;
       padding: 12px;
-      border-bottom: 1px solid #334155;
+      border-bottom: 1px solid var(--border);
       font-size: 14px;
     }
+    .meta-sub { color: var(--muted); font-size: 12px; margin-top: 4px; }
     footer {
       text-align: center;
       padding: 14px;
       background: #020617;
       color: var(--muted);
       font-size: 13px;
-      border-top: 1px solid #334155;
+      border-top: 1px solid var(--border);
     }
   </style>
 </head>
@@ -124,6 +148,15 @@
     </div>
 
     <div class="card">
+      <strong>المحافظ الإلكترونية (صنعاء)</strong>
+      <div id="walletsBar" class="wallets-bar"></div>
+      <div class="row">
+        <input id="newWalletInput" type="text" placeholder="إضافة محفظة جديدة (مثال: محفظة أخرى)" />
+        <button class="secondary" onclick="addWallet()">إضافة</button>
+      </div>
+    </div>
+
+    <div class="card">
       <strong>الربط الحي (API Polling)</strong>
       <div class="row">
         <input id="apiUrl" type="url" placeholder="http://127.0.0.1:5000/api/transactions" />
@@ -142,31 +175,68 @@
   </footer>
 
   <script>
-    const STORAGE_KEY = "pos_tx_v2";
+    const TX_KEY = "pos_tx_v2";
+    const WALLETS_KEY = "pos_wallets_sanaa_v1";
+    const DEFAULT_WALLETS = ["Jaib", "OneCash", "Floosak", "mFloos", "الكريمي", "Cash"];
+
     let pollTimer = null;
+    let selectedWallet = "ALL";
+
+    function loadWallets() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(WALLETS_KEY) || "null");
+        return Array.isArray(saved) && saved.length ? saved : [...DEFAULT_WALLETS];
+      } catch {
+        return [...DEFAULT_WALLETS];
+      }
+    }
+
+    function saveWallets(list) {
+      localStorage.setItem(WALLETS_KEY, JSON.stringify(list));
+    }
+
+    function addWallet() {
+      const input = document.getElementById("newWalletInput");
+      const name = input.value.trim();
+      if (!name) return;
+      const wallets = loadWallets();
+      if (!wallets.some(w => w.toLowerCase() === name.toLowerCase())) {
+        wallets.push(name);
+        saveWallets(wallets);
+      }
+      input.value = "";
+      render();
+    }
 
     function loadTx() {
-      try { return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]"); }
+      try { return JSON.parse(localStorage.getItem(TX_KEY) || "[]"); }
       catch { return []; }
     }
 
     function saveTx(items) {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(items.slice(0, 200)));
+      localStorage.setItem(TX_KEY, JSON.stringify(items.slice(0, 200)));
       render();
     }
 
     function addTx(tx) {
       const items = loadTx();
       if (items.some(x => x.ref === tx.ref)) return;
+      const wallets = loadWallets();
+      if (tx.wallet && !wallets.some(w => w.toLowerCase() === String(tx.wallet).toLowerCase())) {
+        wallets.push(String(tx.wallet));
+        saveWallets(wallets);
+      }
       items.unshift(tx);
       saveTx(items);
     }
 
     function simulateTx() {
-      const wallets = ["Jaib", "MFloos", "Floosak", "OneCash"];
+      const wallets = loadWallets();
+      const pool = selectedWallet !== "ALL" ? [selectedWallet] : wallets;
+      const wallet = pool[Math.floor(Math.random() * pool.length)] || "Jaib";
       const amount = (Math.floor(Math.random() * 20) + 1) * 500;
       addTx({
-        wallet: wallets[Math.floor(Math.random() * wallets.length)],
+        wallet,
         amount,
         ref: "SIM-" + Date.now().toString().slice(-6),
         type: "مشتريات",
@@ -174,12 +244,54 @@
       });
     }
 
+    function renderWallets(items) {
+      const wallets = loadWallets();
+      const bar = document.getElementById("walletsBar");
+      const totals = {};
+      items.forEach(x => {
+        const k = x.wallet || "أخرى";
+        totals[k] = (totals[k] || 0) + (Number(x.amount) || 0);
+      });
+
+      const allSum = items.reduce((s, x) => s + (Number(x.amount) || 0), 0);
+      const chips = [
+        `<button class="wallet-chip ${selectedWallet === "ALL" ? "active" : ""}" onclick="setFilter('ALL')">الكل (${allSum.toLocaleString()})</button>`
+      ];
+
+      wallets.forEach(w => {
+        const sum = totals[w] || 0;
+        const safeW = w.replace(/'/g, "\\'");
+        chips.push(
+          `<button class="wallet-chip ${selectedWallet === w ? "active" : ""}" onclick="setFilter('${safeW}')">${w} (${sum.toLocaleString()})</button>`
+        );
+      });
+
+      bar.innerHTML = chips.join("");
+    }
+
+    function setFilter(wallet) {
+      selectedWallet = wallet;
+      render();
+    }
+
     function render() {
       const items = loadTx();
+      renderWallets(items);
+
+      const visible = selectedWallet === "ALL"
+        ? items
+        : items.filter(x => (x.wallet || "") === selectedWallet);
+
       const list = document.getElementById("txList");
-      list.innerHTML = items.map(x =>
-        `<li><span>${x.wallet} — ${x.ref} (${x.received_at})</span><strong>${Number(x.amount).toLocaleString()}</strong></li>`
-      ).join("") || "<li><span>لا توجد عمليات بعد</span></li>";
+      list.innerHTML = visible.map(x =>
+        `<li>
+          <div>
+            <strong>${x.wallet || "أخرى"}</strong> — ${x.ref}
+            <div class="meta-sub">${x.type || "مشتريات"} • ${x.received_at || ""}</div>
+          </div>
+          <strong>${Number(x.amount).toLocaleString()}</strong>
+        </li>`
+      ).join("") || "<li><span>لا توجد عمليات مطابقة</span></li>";
 
       if (items[0]) {
         document.getElementById("lastAmount").textContent = Number(items[0].amount).toLocaleString();
@@ -189,11 +301,14 @@
 
     function exportCsv() {
       const items = loadTx();
-      const rows = ["wallet,amount,ref,type,received_at", ...items.map(x => `${x.wallet},${x.amount},${x.ref},${x.type},${x.received_at}`)];
-      const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8;" });
+      const rows = [
+        "wallet,amount,ref,type,received_at",
+        ...items.map(x => `"${String(x.wallet || "").replace(/"/g, '""')}",${x.amount},"${String(x.ref || "").replace(/"/g, '""')}","${String(x.type || "").replace(/"/g, '""')}","${String(x.received_at || "").replace(/"/g, '""')}"`)
+      ];
+      const blob = new Blob(["\uFEFF" + rows.join("\n")], { type: "text/csv;charset=utf-8;" });
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = "transactions.csv";
+      a.download = "transactions_sanaa.csv";
       a.click();
     }
 
@@ -231,4 +346,4 @@
   </script>
 </body>
   </html>
-      
+  
